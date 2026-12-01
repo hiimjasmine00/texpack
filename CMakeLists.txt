@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(texpack VERSION 0.7.0)
+project(texpack VERSION 0.8.0)
 
 add_library(texpack src/texpack.cpp)
 
-target_compile_features(texpack PUBLIC cxx_std_20)
+target_compile_features(texpack PUBLIC cxx_std_23)
 
 target_include_directories(texpack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
@@ -12,19 +12,11 @@ if (NOT COMMAND CPMAddPackage)
     include(cmake/get_cpm.cmake)
 endif()
 
-if (TARGET fmt::fmt)
-    target_link_libraries(texpack PUBLIC fmt::fmt)
-elseif (TARGET fmt::fmt-header-only)
-    target_link_libraries(texpack PUBLIC fmt::fmt-header-only)
-else()
-    CPMAddPackage("gh:fmtlib/fmt#12.1.0")
-    target_link_libraries(texpack PRIVATE fmt::fmt)
+if (NOT TARGET asp)
+    CPMAddPackage("gh:dankmeme01/asp2@1.6.5")
 endif()
-
-if (NOT TARGET GeodeResult)
-    CPMAddPackage("gh:geode-sdk/result@1.4.1")
-endif()
-target_link_libraries(texpack PUBLIC GeodeResult)
+target_link_libraries(texpack PUBLIC asp GeodeResult)
+target_link_libraries(texpack PRIVATE fmt)
 
 if (TARGET pugixml-static)
     target_link_libraries(texpack PUBLIC pugixml-static)

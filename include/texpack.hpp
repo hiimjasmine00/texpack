@@ -1,7 +1,7 @@
 #ifndef TEXPACK_HPP
 #define TEXPACK_HPP
 
-#include <filesystem>
+#include <asp/fs/Path.hpp>
 #include <Geode/Result.hpp>
 #include <span>
 #include <vector>
@@ -144,7 +144,7 @@ namespace texpack {
         /// @param path The path to the PNG file.
         /// @param premultiplyAlpha Whether to premultiply the alpha channel. (Default: false)
         /// @returns An error if the file cannot be opened or the PNG data cannot be decoded.
-        geode::Result<> frame(std::string name, const std::filesystem::path& path, bool premultiplyAlpha = false);
+        geode::Result<> frame(std::string name, asp::fs::PathView path, bool premultiplyAlpha = false);
 
         /// Gets a frame from the packer by its name.
         /// @param name The name of the frame.
@@ -194,7 +194,7 @@ namespace texpack {
         /// @param name The name of the texture atlas.
         /// @param indent The string used for indentation in the property list. (Default: "\t")
         /// @returns An error if the file cannot be opened or written to.
-        geode::Result<> plist(const std::filesystem::path& path, std::string_view name, std::string_view indent = "\t") const;
+        geode::Result<> plist(asp::fs::PathView path, std::string_view name, std::string_view indent = "\t") const;
 
         /// Saves a PNG representation of the packed frames to an output stream.
         /// @param stream The output stream where the PNG will be saved.
@@ -208,7 +208,7 @@ namespace texpack {
         /// Saves a PNG representation of the packed frames to a file.
         /// @param path The path to the file where the PNG will be saved.
         /// @returns An error if the encoding fails or the file cannot be opened.
-        geode::Result<> png(const std::filesystem::path& path) const;
+        geode::Result<> png(asp::fs::PathView path) const;
     };
 
     /// Creates an RGBA8888 image from an input stream.
@@ -227,7 +227,7 @@ namespace texpack {
     /// @param path The path to the PNG file.
     /// @param premultiplyAlpha Whether to premultiply the alpha channel. (Default: false)
     /// @returns The decoded image, or an error if the file cannot be opened or the decoding fails.
-    geode::Result<Image> fromPNG(const std::filesystem::path& path, bool premultiplyAlpha = false);
+    geode::Result<Image> fromPNG(asp::fs::PathView path, bool premultiplyAlpha = false);
 
     /// Saves a PNG representation of the given pixel data to an output stream.
     /// @param stream The output stream where the PNG will be saved.
@@ -265,13 +265,13 @@ namespace texpack {
     /// @param width The width of the image.
     /// @param height The height of the image.
     /// @returns An error if the encoding fails or the file cannot be opened.
-    geode::Result<> toPNG(const std::filesystem::path& path, std::span<const uint8_t> data, uint32_t width, uint32_t height);
+    geode::Result<> toPNG(asp::fs::PathView path, std::span<const uint8_t> data, uint32_t width, uint32_t height);
 
     /// Saves a PNG representation of the given image to a file.
     /// @param path The path to the file where the PNG will be saved.
     /// @param image An RGBA8888 image.
     /// @returns An error if the encoding fails or the file cannot be opened.
-    inline geode::Result<> toPNG(const std::filesystem::path& path, const Image& image) {
+    inline geode::Result<> toPNG(asp::fs::PathView path, const Image& image) {
         return toPNG(path, image.data, image.width, image.height);
     }
 }

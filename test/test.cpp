@@ -1,3 +1,5 @@
+#include <asp/fs/fs.hpp>
+#include <fmt/format.h>
 #include <iostream>
 #include <texpack.hpp>
 
@@ -8,23 +10,41 @@ int main(int argc, char** argv) {
             return 0;
         }
 
-        std::string folderString;
+        fmt::memory_buffer folderString;
         for (int i = 1; i < argc; i++) {
-            if (i > 1) folderString += ' ';
-            folderString += argv[i];
+            if (i > 1) fmt::format_to(fmt::appender(folderString), " ");
+            fmt::format_to(fmt::appender(folderString), "{}", argv[i]);
         }
-        std::filesystem::path folderPath(folderString);
+        asp::fs::Path folderPath(fmt::to_string(folderString));
 
         texpack::Packer packer(10000);
 
-        for (auto& entry : std::filesystem::directory_iterator(folderString)) {
-            auto& path = entry.path();
-            if (!entry.is_regular_file() || path.extension() != ".png") continue;
+        auto iteratorRes = asp::fs::DirectoryIterator::create(folderPath);
+        if (iteratorRes.isErr()) {
+            std::cerr << "Failed to open directory: " << iteratorRes.unwrapErr() << std::endl;
+            return 1;
+        }
 
-            auto frameName = path.filename().string();
-            auto frameResult = packer.frame(frameName, path);
+        for (auto entryRes : iteratorRes.unwrap()) {
+            if (entryRes.isErr()) {
+                std::cerr << "Failed to get directory entry: " << entryRes.unwrapErr() << std::endl;
+                return 1;
+            }
+
+            auto& entry = entryRes.unwrap();
+            if (!entry.isFile()) continue;
+
+            auto filenameOpt = entry.path.filename();
+            if (!filenameOpt.has_value()) continue;
+
+            auto filename = filenameOpt.value();
+            if (!filename.view().ends_with(".png")) continue;
+
+            std::cout << "Adding frame: " << filename.view() << std::endl;
+
+            auto frameResult = packer.frame(filename.string(), entry.path);
             if (frameResult.isErr()) {
-                std::cerr << "Failed to add frame " << frameName << ": " << frameResult.unwrapErr() << std::endl;
+                std::cerr << "Failed to add frame " << filename.view() << ": " << frameResult.unwrapErr() << std::endl;
                 return 1;
             }
         }
@@ -35,20 +55,27 @@ int main(int argc, char** argv) {
             return 1;
         }
 
-        auto folderFile = folderPath.filename().string();
-        auto outputPath = folderPath.parent_path().parent_path() / "output";
+        auto folderFile = folderPath.filename().value_or("");
+        auto outputPath = folderPath.parent().value_or("").toPath().parent().value_or("") / "output";
 
-        if (!std::filesystem::exists(outputPath)) std::filesystem::create_directories(outputPath);
+        if (!outputPath.exists()) {
+            if (auto res = asp::fs::createDir(outputPath); res.isErr()) {
+                std::cerr << "Failed to create output directory: " << res.unwrapErr() << std::endl;
+                return 1;
+            }
+        }
 
-        auto pngResult = packer.png(outputPath / (folderFile + ".png"));
+        auto folderPng = fmt::format("{}.png", folderFile);
+
+        auto pngResult = packer.png(outputPath / folderPng);
         if (pngResult.isErr()) {
             std::cerr << "Failed to create PNG: " << pngResult.unwrapErr() << std::endl;
             return 1;
         }
 
-        auto plistResult = packer.plist(outputPath / (folderFile + ".plist"), folderFile + ".png", "    ");
+        auto plistResult = packer.plist(outputPath / fmt::format("{}.plist", folderFile), folderPng, "    ");
         if (plistResult.isErr()) {
-            std::cerr << "Failed to create PLIST: " << plistResult.unwrapErr() << std::endl;
+            std::cerr << "Failed to create Plist: " << plistResult.unwrapErr() << std::endl;
             return 1;
         }
     } catch (const std::exception& e) {

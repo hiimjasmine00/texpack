@@ -1,3 +1,4 @@
+#include <asp/fs/fs.hpp>
 #include <fmt/format.h>
 #include <pugixml.hpp>
 #include <rectpack2D/finders_interface.h>
@@ -7,170 +8,6 @@
 using namespace texpack;
 using namespace geode;
 using namespace rectpack2D;
-
-#if defined(WIN32) || defined(_WIN32) || defined(__WIN32) && !defined(__CYGWIN__) || defined(WIN64) || defined(_WIN64) || defined(__WIN64) && !defined(__CYGWIN__)
-#define GEODE_IS_WINDOWS
-#endif
-
-#ifdef GEODE_IS_WINDOWS
-#define NOMINMAX
-#include <Windows.h>
-
-std::string formatError() {
-    DWORD error = GetLastError();
-
-    LPSTR buffer = nullptr;
-    DWORD size = FormatMessageA(
-        FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-        nullptr,
-        error,
-        MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US),
-        (LPSTR)&buffer,
-        0,
-        nullptr
-    );
-
-    if (size == 0 || !buffer) {
-        return fmt::format("Win error {}", error);
-    }
-
-    std::string message(buffer, size);
-    LocalFree(buffer);
-
-    while (!message.empty() && (message.back() == '\n' || message.back() == '\r')) {
-        message.pop_back();
-    }
-
-    return message;
-}
-
-Result<> readFileInto(const std::filesystem::path& path, std::vector<uint8_t>& out) {
-    HANDLE file = CreateFileW(
-        path.c_str(),
-        GENERIC_READ,
-        FILE_SHARE_READ,
-        nullptr,
-        OPEN_EXISTING,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr
-    );
-
-    if (file == INVALID_HANDLE_VALUE) {
-        return Err(fmt::format("Unable to open file: {}", formatError()));
-    }
-
-    LARGE_INTEGER fileSize;
-    if (!GetFileSizeEx(file, &fileSize)) {
-        CloseHandle(file);
-        return Err(fmt::format("Unable to get file size: {}", formatError()));
-    }
-
-    out.resize(fileSize.QuadPart);
-    DWORD read = 0;
-    if (!ReadFile(file, out.data(), static_cast<DWORD>(out.size()), &read, nullptr)) {
-        CloseHandle(file);
-        return Err(fmt::format("Unable to read file: {}", formatError()));
-    }
-
-    CloseHandle(file);
-
-    if (read < out.size()) {
-        return Err(fmt::format("Unable to read entire file: only read {} of {}", read, out.size()));
-    }
-
-    return Ok();
-}
-
-Result<> writeFileFrom(const std::filesystem::path& path, void* data, size_t size) {
-    HANDLE file = CreateFileW(
-        path.c_str(),
-        GENERIC_WRITE,
-        0,
-        nullptr,
-        CREATE_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr
-    );
-
-    if (file == INVALID_HANDLE_VALUE) {
-        return Err(fmt::format("Unable to open file: {}", formatError()));
-    }
-
-    DWORD written = 0;
-    if (!WriteFile(file, data, static_cast<DWORD>(size), &written, nullptr)) {
-        CloseHandle(file);
-        return Err(fmt::format("Unable to write file: {}", formatError()));
-    }
-
-    if (written < size) {
-        CloseHandle(file);
-        return Err(fmt::format("Unable to write entire file: only wrote {} of {}", written, size));
-    }
-
-    CloseHandle(file);
-    
-    return Ok();
-}
-#else
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
-std::string formatError() {
-    return strerror(errno);
-}
-
-Result<> readFileInto(const std::filesystem::path& path, std::vector<uint8_t>& out) {
-    int file = open(path.c_str(), O_RDONLY);
-
-    if (file == -1) {
-        return Err(fmt::format("Unable to open file: {}", formatError()));
-    }
-
-    struct stat fst;
-    if (fstat(file, &fst) == -1) {
-        close(file);
-        return Err(fmt::format("Unable to get file size: {}", formatError()));
-    }
-
-    out.resize(fst.st_size);
-    ssize_t bread = read(file, out.data(), out.size());
-    close(file);
-
-    if (bread < 0) {
-        return Err(fmt::format("Unable to read file: {}", formatError()));
-    }
-
-    if (bread < out.size()) {
-        return Err(fmt::format("Unable to read entire file: only read {} of {}", bread, out.size()));
-    }
-
-    return Ok();
-}
-
-Result<> writeFileFrom(const std::filesystem::path& path, void* data, size_t size) {
-    int file = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    
-    if (file < 0) {
-        return Err(fmt::format("Unable to open file: {}", formatError()));
-    }
-
-    size_t written = 0;
-    while (written < size) {
-        ssize_t bwrite = write(file, (uint8_t*)data + written, size - written);
-        if (bwrite < 0) {
-            if (errno == EINTR) continue;
-            close(file);
-            return Err(fmt::format("Unable to write file: {}", formatError()));
-        }
-        written += bwrite;
-    }
-
-    close(file);
-    
-    return Ok();
-}
-#endif
 
 std::string Point::string() const {
     return fmt::format("{{{},{}}}", x, y);
@@ -303,7 +140,7 @@ Result<> Packer::frame(std::string name, std::span<const uint8_t> data, bool pre
     return Ok();
 }
 
-Result<> Packer::frame(std::string name, const std::filesystem::path& path, bool premultiplyAlpha) {
+Result<> Packer::frame(std::string name, asp::fs::PathView path, bool premultiplyAlpha) {
     GEODE_UNWRAP_INTO(auto image, fromPNG(path, premultiplyAlpha));
     frame(std::move(name), image);
     return Ok();
@@ -447,9 +284,8 @@ std::string Packer::plist(std::string_view name, std::string_view indent) const 
     return fmt::to_string(writer.result);
 }
 
-Result<> Packer::plist(const std::filesystem::path& path, std::string_view name, std::string_view indent) const {
-    auto plistData = plist(name, indent);
-    return writeFileFrom(path, plistData.data(), plistData.size());
+Result<> Packer::plist(asp::fs::PathView path, std::string_view name, std::string_view indent) const {
+    return asp::fs::write(path, plist(name, indent));
 }
 
 Result<> Packer::png(std::ostream& stream) const {
@@ -460,7 +296,7 @@ Result<std::vector<uint8_t>> Packer::png() const {
     return toPNG(m_image);
 }
 
-Result<> Packer::png(const std::filesystem::path& path) const {
+Result<> Packer::png(asp::fs::PathView path) const {
     return toPNG(path, m_image);
 }
 
@@ -515,9 +351,8 @@ Result<Image> texpack::fromPNG(std::span<const uint8_t> data, bool premultiplyAl
     return Ok(Image(std::move(image), ihdr.width, ihdr.height));
 }
 
-Result<Image> texpack::fromPNG(const std::filesystem::path& path, bool premultiplyAlpha) {
-    std::vector<uint8_t> data;
-    GEODE_UNWRAP(readFileInto(path, data));
+Result<Image> texpack::fromPNG(asp::fs::PathView path, bool premultiplyAlpha) {
+    GEODE_UNWRAP_INTO(auto data, asp::fs::read(path));
     return fromPNG(data, premultiplyAlpha);
 }
 
@@ -562,7 +397,7 @@ Result<std::vector<uint8_t>> texpack::toPNG(std::span<const uint8_t> data, uint3
     return Ok(std::move(pngData));
 }
 
-Result<> texpack::toPNG(const std::filesystem::path& path, std::span<const uint8_t> data, uint32_t width, uint32_t height) {
+Result<> texpack::toPNG(asp::fs::PathView path, std::span<const uint8_t> data, uint32_t width, uint32_t height) {
     GEODE_UNWRAP_INTO(auto pngData, toPNG(data, width, height));
-    return writeFileFrom(path, pngData.data(), pngData.size());
+    return asp::fs::write(path, pngData);
 }
