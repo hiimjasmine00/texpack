@@ -12,8 +12,8 @@ int main(int argc, char** argv) {
 
         fmt::memory_buffer folderString;
         for (int i = 1; i < argc; i++) {
-            if (i > 1) fmt::format_to(fmt::appender(folderString), " ");
-            fmt::format_to(fmt::appender(folderString), "{}", argv[i]);
+            if (i > 1) fmt::format_to(std::back_inserter(folderString), " ");
+            fmt::format_to(std::back_inserter(folderString), "{}", argv[i]);
         }
         asp::fs::Path folderPath(fmt::to_string(folderString));
 
