@@ -13,7 +13,7 @@ if (NOT COMMAND CPMAddPackage)
 endif()
 
 if (NOT TARGET asp)
-    CPMAddPackage("gh:dankmeme01/asp2@1.6.5")
+    CPMAddPackage("gh:hiimjasmine00/asp2#dc4a8cf")
 endif()
 target_link_libraries(texpack PUBLIC asp GeodeResult)
 target_link_libraries(texpack PRIVATE fmt)
